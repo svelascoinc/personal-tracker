@@ -1,5 +1,14 @@
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
-function today() { return new Date().toISOString().slice(0,10); }
+// Fecha en formato YYYY-MM-DD según la hora LOCAL del equipo.
+// Antes se usaba toISOString(), que devuelve la fecha en UTC: en Chile (UTC-3)
+// después de las 21:00 marcaba el día siguiente.
+function localDate(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+function today() { return localDate(); }
 function nowISO() { return new Date().toISOString(); }
 
 function getWeekId(d = new Date()) {

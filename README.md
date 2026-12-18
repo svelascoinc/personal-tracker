@@ -96,7 +96,7 @@ tracker/
 | **Sprints semanales** | Se crean automáticamente por semana ISO. Las tareas pendientes se pasan al sprint siguiente automáticamente |
 | **Épicas** | Agrupación de tareas a largo plazo estilo Jira, con barra de progreso y colores |
 | **Backlog** | Tareas sin sprint asignado, programables para semanas futuras |
-| **Hábitos** | Registro diario con racha, historial de 14 días y generación automática de tarea diaria |
+| **Hábitos** | Registro diario con racha e historial de 14 días. Se marcan solo en la pestaña Hábitos (no crean tareas en el tablero) |
 | **Pomodoro** | Timer 25/5 integrado en el header con check-in al finalizar cada foco |
 | **Google Drive** | Sincronización bidireccional del JSON de estado |
 | **Google Calendar** | Crea evento al mover una tarea a "En progreso" + recordatorios de check-in cada 30 min |
@@ -124,7 +124,7 @@ Cada cambio se sincroniza automáticamente con debounce de 2 segundos.
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "currentSprintId": "2026-W21",
   "tasks": [...],
   "habits": [...],
@@ -133,9 +133,27 @@ Cada cambio se sincroniza automáticamente con debounce de 2 segundos.
 }
 ```
 
+La fecha límite (`due`) es opcional: una tarea sin fecha nunca aparece como vencida y no crea evento en Calendar.
+
 Cada tarea incluye: `id`, `title`, `firstStep`, `category`, `priority`, `due`, `status`, `sprintId`, `epicId`, `habitId`, `calendarEventId`, `completedAt`, `createdAt`, `updatedAt`.
 
 ---
+
+## Pruebas
+
+```bash
+node tests/tracker.test.js
+```
+
+No necesita instalar nada: carga la app en un DOM falso con la hora fija a las 23:30 en Santiago y revisa la fecha local, que los hábitos no aparezcan en el tablero y que la fecha límite sea opcional.
+
+## Cambios de la mejora 1
+
+Guía visual en `docs/mejora-1-guia.excalidraw` (abrir en [excalidraw.com](https://excalidraw.com) → menú → Abrir).
+
+- Las fechas usan la hora local (antes UTC: en Chile, después de las 21:00 marcaba el día siguiente).
+- Los hábitos ya no crean una tarea diaria en el tablero. Al abrir la app, la migración a `schemaVersion` 4 archiva las tareas diarias de hábitos que quedaron pendientes.
+- La fecha límite parte vacía.
 
 ## Análisis de datos
 

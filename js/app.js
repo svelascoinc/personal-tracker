@@ -33,7 +33,7 @@ function getUpcomingWeeks(count = 6) {
 }
 
 let state = {
-  schemaVersion: 2,
+  schemaVersion: 4,
   updatedAt: null,
   tasks: [],
   habits: [],
@@ -86,7 +86,26 @@ function migrateSchema(data) {
         });
     }
   }
+  if (data.schemaVersion < 4) {
+    data.schemaVersion = 4;
+    // Los hábitos ya no crean una tarea diaria en el tablero: se marcan solo en la
+    // pestaña Hábitos. Las tareas diarias que quedaron sin hacer se archivan como
+    // eliminadas (siguen en el JSON para el historial, pero no ensucian el tablero).
+    (data.tasks || [])
+      .filter(t => t.habitId && (t.status === 'todo' || t.status === 'doing'))
+      .forEach(t => {
+        t.status    = 'deleted';
+        t.deletedAt = t.deletedAt || today();
+        t.updatedAt = nowISO();
+      });
+  }
   return data;
+}
+
+// Tareas que se muestran en el tablero y cuentan en las estadísticas de tareas.
+// Las tareas diarias de hábitos (versiones anteriores) quedan fuera.
+function isBoardTask(t) {
+  return t.status !== 'deleted' && !t.habitId;
 }
 
 
@@ -99,7 +118,6 @@ function load() {
   } catch(e) {}
   autoAdvanceSprint();
   if (!state.currentSprintId) initSprint();
-  syncHabitTasks();
   render();
 }
 
@@ -144,7 +162,7 @@ function autoAdvanceSprint() {
       pastSprintIds.has(t.sprintId) &&
       t.status !== 'done' &&
       t.status !== 'deleted' &&
-      !t.habitId   // los hábitos los gestiona syncHabitTasks()
+      !t.habitId   // tareas diarias de hábitos de versiones anteriores: no se arrastran
     )
     .forEach(t => { t.rolledOver = true; t.updatedAt = nowISO(); });
 
@@ -158,33 +176,6 @@ function autoAdvanceSprint() {
   save(); // ← persistir la reasignación ANTES de que Drive pueda sobreescribir
 }
 
-
-function syncHabitTasks() {
-  const activeHabits = (state.habits || []).filter(h => (h.status || 'active') === 'active');
-  let changed = false;
-  for (const h of activeHabits) {
-    const exists = state.tasks.find(t =>
-      t.habitId === h.id && t.createdAt === today() &&
-      t.sprintId === state.currentSprintId && t.status !== 'deleted'
-    );
-    if (!exists) {
-      const doneToday = (h.log || []).includes(today());
-      state.tasks.push({
-        id: uid(), title: h.name,
-        firstStep: h.description || h.goal || '',
-        category: 'hábito', priority: 'medium',
-        due: today(), status: doneToday ? 'done' : 'todo',
-        sprintId: state.currentSprintId,
-        calendarEventId: null, calendarEventLink: null, checkInEventIds: [],
-        epicId: null, habitId: h.id, targetSprintId: null,
-        createdAt: today(), updatedAt: nowISO(),
-        completedAt: doneToday ? today() : null, deletedAt: null
-      });
-      changed = true;
-    }
-  }
-  if (changed) save();
-}
 
 function currentSprint() {
   return state.sprints.find(s => s.id === state.currentSprintId) || {};
@@ -225,7 +216,7 @@ function render() {
 }
 
 function renderKanban() {
-  const sprintTasks = state.tasks.filter(t => t.sprintId === state.currentSprintId && t.status !== 'deleted');
+  const sprintTasks = state.tasks.filter(t => t.sprintId === state.currentSprintId && isBoardTask(t));
   const cols = { todo: [], doing: [], done: [] };
   sprintTasks.forEach(t => { if (cols[t.status]) cols[t.status].push(t); });
 
@@ -283,7 +274,7 @@ function renderHistory() {
     return;
   }
   const grid = closed.map(sp => {
-    const tasks = state.tasks.filter(t => t.sprintId === sp.id && t.status !== 'deleted');
+    const tasks = state.tasks.filter(t => t.sprintId === sp.id && isBoardTask(t));
     const done  = tasks.filter(t => t.status === 'done').length;
     const total = tasks.length;
     const pct   = total ? Math.round((done / total) * 100) : 0;
@@ -365,7 +356,7 @@ function habitCardHTML(h) {
 function getLast14(h) {
   return Array.from({length:14}, (_,i) => {
     const d = new Date(); d.setDate(d.getDate() - (13 - i));
-    return (h.log || []).includes(d.toISOString().slice(0,10));
+    return (h.log || []).includes(localDate(d));
   });
 }
 
@@ -373,14 +364,14 @@ function getStreak(h) {
   let streak = 0;
   const d    = new Date();
   while (true) {
-    if ((h.log || []).includes(d.toISOString().slice(0,10))) { streak++; d.setDate(d.getDate()-1); }
+    if ((h.log || []).includes(localDate(d))) { streak++; d.setDate(d.getDate()-1); }
     else break;
   }
   return streak;
 }
 
 function renderStats() {
-  const activeTasks = state.tasks.filter(t => t.status !== 'deleted');
+  const activeTasks = state.tasks.filter(isBoardTask);
   const allDone     = activeTasks.filter(t => t.status === 'done').length;
   const allTotal    = activeTasks.length;
   const overdue     = activeTasks.filter(t => t.due && t.due < today() && t.status !== 'done').length;
@@ -404,10 +395,10 @@ function renderStats() {
   if (!last6.length) { chartEl.innerHTML = '<div style="color:var(--text3);font-size:11px">Sin datos</div>'; }
   else {
     const maxVal = Math.max(...last6.map(sp =>
-      state.tasks.filter(t => t.sprintId === sp.id && t.status === 'done').length
+      state.tasks.filter(t => t.sprintId === sp.id && t.status === 'done' && !t.habitId).length
     ), 1);
     chartEl.innerHTML = last6.map(sp => {
-      const val = state.tasks.filter(t => t.sprintId === sp.id && t.status === 'done').length;
+      const val = state.tasks.filter(t => t.sprintId === sp.id && t.status === 'done' && !t.habitId).length;
       const h   = Math.round((val / maxVal) * 100);
       return `<div class="bar-wrap">
         <div class="bar-val">${val}</div>
@@ -599,16 +590,6 @@ function checkHabit(id) {
   const d = today();
   const wasChecked = h.log.includes(d);
   h.log = wasChecked ? h.log.filter(x => x !== d) : [...h.log, d];
-  // Sync associated daily task
-  const task = state.tasks.find(t =>
-    t.habitId === h.id && t.createdAt === d &&
-    t.sprintId === state.currentSprintId && t.status !== 'deleted'
-  );
-  if (task) {
-    task.status     = wasChecked ? 'todo' : 'done';
-    task.completedAt = wasChecked ? null : d;
-    task.updatedAt  = nowISO();
-  }
   save(); render();
 }
 
@@ -636,7 +617,7 @@ function taskToCalendar(id) {
 }
 
 function sendAllToCalendar() {
-  const pending = state.tasks.filter(t => t.sprintId === state.currentSprintId && t.status !== 'done' && t.status !== 'deleted');
+  const pending = state.tasks.filter(t => t.sprintId === state.currentSprintId && t.status !== 'done' && isBoardTask(t));
   if (!pending.length) { alert('No hay tareas pendientes para enviar.'); return; }
   if (!confirm(`¿Crear ${pending.length} eventos en Google Calendar?`)) return;
   // Create events sequentially to avoid rate limits
@@ -754,7 +735,7 @@ function openEditTask(id) {
       <option value="medium" ${t.priority === 'medium' ? 'selected' : ''}>Media</option>
       <option value="low"    ${t.priority === 'low'    ? 'selected' : ''}>Baja</option>
     </select></div>
-    <div class="field"><label>Fecha límite</label><input type="date" id="f-due" value="${t.due || ''}"/></div>
+    <div class="field"><label>Fecha límite (opcional)</label><input type="date" id="f-due" value="${t.due || ''}"/></div>
     ${epicField}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancelar</button>
@@ -805,7 +786,7 @@ function cloneTask(id) {
       <option value="medium" ${src.priority === 'medium' ? 'selected' : ''}>Media</option>
       <option value="low"    ${src.priority === 'low'    ? 'selected' : ''}>Baja</option>
     </select></div>
-    <div class="field"><label>Fecha límite</label><input type="date" id="f-due" value="${src.due || ''}"/></div>
+    <div class="field"><label>Fecha límite (opcional)</label><input type="date" id="f-due" value="${src.due || ''}"/></div>
     ${epicField}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancelar</button>
@@ -834,7 +815,7 @@ function openAddTask(defaultStatus, epicIdPreset = null) {
     <div class="field"><label>Prioridad</label><select id="f-pri">
       <option value="high">Alta</option><option value="medium" selected>Media</option><option value="low">Baja</option>
     </select></div>
-    <div class="field"><label>Fecha límite</label><input type="date" id="f-due" value="${today()}"/></div>
+    <div class="field"><label>Fecha límite (opcional)</label><input type="date" id="f-due" value=""/></div>
     ${epicField}
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Cancelar</button>
@@ -867,7 +848,8 @@ function addTask(status, toBacklog = false) {
     deletedAt:         null
   };
   state.tasks.push(newTask);
-  if (!toBacklog && status !== 'done') {
+  // Solo se crea evento en Calendar si la tarea tiene fecha: sin fecha no hay día que agendar.
+  if (!toBacklog && status !== 'done' && newTask.due) {
     Calendar.createEvent(newTask).then(ev => { newTask.calendarEventId = ev.id; newTask.calendarEventLink = ev.htmlLink; save(); }).catch(console.error);
   }
   save(); closeModal(); render();
@@ -898,9 +880,7 @@ function addHabit() {
     goal: document.getElementById('h-desc').value.trim(),
     log: [], status, active: status === 'active', createdAt: today(), updatedAt: nowISO()
   });
-  save(); closeModal();
-  if (status === 'active') syncHabitTasks();
-  render();
+  save(); closeModal(); render();
 }
 
 function openEditHabit(id) {
@@ -934,9 +914,7 @@ function setHabitStatus(id, status) {
   h.status    = status;
   h.active    = status === 'active';
   h.updatedAt = nowISO();
-  save();
-  if (status === 'active') syncHabitTasks();
-  render();
+  save(); render();
 }
 
 function showModal(html) {
@@ -960,11 +938,11 @@ function exportJSON() {
 
 function exportSummary() {
   const sp      = currentSprint();
-  const tasks   = state.tasks.filter(t => t.sprintId === state.currentSprintId && t.status !== 'deleted');
+  const tasks   = state.tasks.filter(t => t.sprintId === state.currentSprintId && isBoardTask(t));
   const done    = tasks.filter(t => t.status === 'done');
   const pending = tasks.filter(t => t.status !== 'done');
 
-  const activeTasks = state.tasks.filter(t => t.status !== 'deleted');
+  const activeTasks = state.tasks.filter(isBoardTask);
   const globalDone  = activeTasks.filter(t => t.status === 'done').length;
   const globalTotal = activeTasks.length;
 
@@ -974,7 +952,7 @@ function exportSummary() {
   }).join('\n');
 
   const allSprints = state.sprints.filter(s => s.closed).map(s => {
-    const t = state.tasks.filter(x => x.sprintId === s.id && x.status !== 'deleted');
+    const t = state.tasks.filter(x => x.sprintId === s.id && isBoardTask(x));
     const d = t.filter(x => x.status === 'done').length;
     return `- ${s.id} (${s.range}): ${d}/${t.length} completadas`;
   }).join('\n');
@@ -1400,7 +1378,7 @@ function openAddBacklogTask() {
     <div class="field"><label>Prioridad</label><select id="f-pri">
       <option value="high">Alta</option><option value="medium" selected>Media</option><option value="low">Baja</option>
     </select></div>
-    <div class="field"><label>Fecha límite</label><input type="date" id="f-due"/></div>
+    <div class="field"><label>Fecha límite (opcional)</label><input type="date" id="f-due"/></div>
     ${epicField}
     <div class="field"><label>Programar para sprint (opcional)</label>
       <select id="f-target-sprint"><option value="">— sin programar —</option>${weekOpts}</select>
