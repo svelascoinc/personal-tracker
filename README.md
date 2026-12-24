@@ -158,3 +158,13 @@ Guía visual en `docs/mejora-1-guia.excalidraw` (abrir en [excalidraw.com](https
 ## Análisis de datos
 
 El JSON exportado (botón **↓ export**) contiene toda la información necesaria para análisis con herramientas externas como Claude. Incluye fechas de creación, vencimiento y completado por tarea — suficiente para calcular puntualidad, velocidad por sprint y patrones de atraso.
+
+## Rediseño visual
+
+Basado en referencias de paneles claros (tarjetas de cifras, tablero, calendario y gráficos).
+
+- **Menú:** a la izquierda en el computador; en el celular (900 px o menos) pasa a una barra abajo.
+- **Resumen (pantalla nueva y de inicio):** cifras de *Para hoy*, *En curso*, *Hechas este sprint* y *Racha de hábitos*; tus 3 tareas de hoy (primero lo que está en curso, luego lo atrasado, luego lo que vence hoy); el tablero en miniatura; la actividad de la semana; las tareas por estado; los hábitos de los últimos 7 días; y el calendario del mes con las fechas límite.
+- **Tema:** claro por defecto (blanco, tinta y verde). El botón ☀/☾ cambia al oscuro y lo recuerda.
+- **Celular:** el tablero se desliza de lado y los paneles van en una sola columna.
+- Guía visual: `docs/rediseno-guia.excalidraw`.

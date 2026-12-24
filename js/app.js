@@ -4,8 +4,8 @@ const STORAGE_KEY = 'tracker-v1';
 
 (function initTheme() {
   const saved = localStorage.getItem('tracker-theme');
-  const preferred = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  const theme = saved || preferred;
+  // Rediseño: el tema claro es el predeterminado; el botón ☀/☾ sigue cambiando y recordando el tema.
+  const theme = saved || 'light';
   document.documentElement.dataset.theme = theme;
   const btn = document.getElementById('btn-theme');
   if (btn) btn.textContent = theme === 'dark' ? '☀' : '☾';
@@ -202,6 +202,7 @@ function closeSprint() {
 // ─── RENDER ───────────────────────────────────────────────────────────────────
 
 function render() {
+  renderOverview();
   renderKanban();
   renderHabits();
   renderStats();
@@ -1024,11 +1025,162 @@ function handleImport(e) {
 // ─── TABS ─────────────────────────────────────────────────────────────────────
 
 function switchTab(t) {
-  document.querySelectorAll('.nav-tab').forEach((el, i) => {
-    el.classList.toggle('active', ['kanban','history','habits','stats','epics','backlog'][i] === t);
+  document.querySelectorAll('.nav-tab').forEach(el => {
+    el.classList.toggle('active', el.dataset.tab === t);
   });
   document.querySelectorAll('.section').forEach(el => el.classList.remove('active'));
   document.getElementById('tab-'+t).classList.add('active');
+}
+
+// ─── RESUMEN (rediseño) ──────────────────────────────────────────────────────
+
+// Escapa texto del usuario antes de meterlo en HTML.
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+// Lunes a domingo de la semana actual, como fechas locales YYYY-MM-DD.
+function weekDates() {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => {
+    const x = new Date(d); x.setDate(d.getDate() + i);
+    return localDate(x);
+  });
+}
+
+// "Tus 3 de hoy": primero lo que está en curso, luego lo que vence hoy o antes, luego por prioridad.
+function todayTasks(sprintTasks) {
+  const pri = { high: 0, medium: 1, low: 2 };
+  return sprintTasks
+    .filter(t => t.status === 'doing' || (t.status === 'todo' && t.due && t.due <= today()))
+    .sort((a, b) =>
+      (a.status === 'doing' ? 0 : 1) - (b.status === 'doing' ? 0 : 1) ||
+      (a.due || '9999').localeCompare(b.due || '9999') ||
+      (pri[a.priority] ?? 1) - (pri[b.priority] ?? 1));
+}
+
+function renderOverview() {
+  if (!document.getElementById('ov-kpis')) return;
+  const td     = today();
+  const sp     = currentSprint();
+  const tasks  = state.tasks.filter(t => t.sprintId === state.currentSprintId && isBoardTask(t));
+  const by     = s => tasks.filter(t => t.status === s);
+  const week   = weekDates();
+  const doneOn = d => state.tasks.filter(t => isBoardTask(t) && t.status === 'done' && t.completedAt === d).length;
+  const weekDone = week.map(doneOn);
+  const prevSp = state.sprints.filter(s => s.closed && s.id !== state.currentSprintId).slice(-1)[0];
+  const prevDone = prevSp ? state.tasks.filter(t => t.sprintId === prevSp.id && t.status === 'done' && !t.habitId).length : null;
+  const active = state.habits.filter(h => (h.status || 'active') === 'active');
+  const bestStreak = active.reduce((m, h) => Math.max(m, getStreak(h)), 0);
+  const habitWeek = week.map(d => active.filter(h => (h.log || []).includes(d)).length);
+  const forToday = todayTasks(tasks);
+  const noDate = by('todo').filter(t => !t.due).length;
+
+  // Saludo y subtítulo
+  const h = new Date().getHours();
+  document.getElementById('ov-hello').textContent = h < 12 ? 'Buenos días' : h < 20 ? 'Buenas tardes' : 'Buenas noches';
+  const fecha = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+  document.getElementById('ov-sub').textContent =
+    `${fecha.charAt(0).toUpperCase() + fecha.slice(1)} · Sprint ${state.currentSprintId || ''} · ` +
+    (forToday.length ? `${Math.min(forToday.length, 3)} para hoy` : 'nada urgente hoy');
+
+  // Tarjetas de cifras
+  const spark = vals => {
+    const m = Math.max(...vals, 1);
+    return `<div class="ov-spark">${vals.map((v, i) => `<i class="${week[i] === td ? 'on' : ''}" style="height:${Math.max(12, v / m * 100)}%"></i>`).join('')}</div>`;
+  };
+  const delta = prevDone === null ? null : by('done').length - prevDone;
+  const diff = delta === null ? 'primer sprint registrado'
+    : delta > 0 ? `<b class="ov-up">↑ ${delta}</b> vs sprint anterior`
+    : delta === 0 ? 'igual que el sprint anterior'
+    : `${prevDone} en el sprint anterior`;
+  const kpis = [
+    { l: 'Para hoy',            n: forToday.length,  c: noDate ? `${noDate} sin fecha esperando` : 'todo con fecha', hero: true },
+    { l: 'En curso',            n: by('doing').length, c: by('doing').length > 3 ? 'muchas a la vez: termina una' : 'máximo sugerido: 3' },
+    { l: 'Hechas este sprint',  n: by('done').length, c: diff, s: weekDone },
+    { l: 'Racha de hábitos',    n: `${bestStreak} ${bestStreak === 1 ? 'día' : 'días'}`, c: active.length ? `${active.length} hábitos activos` : 'sin hábitos activos', s: habitWeek },
+  ];
+  document.getElementById('ov-kpis').innerHTML = kpis.map(k => `
+    <div class="ov-card ov-kpi ${k.hero ? 'hero' : ''}">
+      <div class="ov-kpi-l">${k.l}</div>
+      <div class="ov-kpi-n">${k.n}</div>
+      <div class="ov-kpi-c">${k.c}</div>
+      ${k.s ? spark(k.s) : ''}
+    </div>`).join('');
+
+  // Tus 3 de hoy
+  const priLabel = { high: 'Alta', medium: 'Media', low: 'Baja' };
+  const top = forToday.slice(0, 3);
+  document.getElementById('ov-today').innerHTML = top.length ? top.map(t => `
+    <li>
+      <button class="ov-chk" title="Marcar como hecha" aria-label="Marcar como hecha" onclick="moveTask('${t.id}','done')"></button>
+      <div class="ov-today-txt">
+        <div class="ov-t">${esc(t.title)}</div>
+        <div class="ov-meta">${t.status === 'doing' ? 'En curso' : t.due < td ? `Venció el ${esc(t.due)}` : 'Vence hoy'} · ${esc(t.category || '')}</div>
+      </div>
+      <span class="ov-chip ${t.priority || 'medium'}">${priLabel[t.priority] || 'Media'}</span>
+    </li>`).join('')
+    : `<li class="ov-empty">Nada en curso ni con fecha para hoy. Elige una tarea del tablero y pulsa "iniciar".</li>`;
+
+  // Tablero en miniatura
+  const lanes = [['todo', 'Pendiente'], ['doing', 'En progreso'], ['done', 'Completada']];
+  document.getElementById('ov-board').innerHTML = lanes.map(([s, name]) => {
+    const list = by(s);
+    return `<div class="ov-lane">
+      <h3>${name} <b>${list.length}</b></h3>
+      ${list.slice(0, 4).map(t => `<div class="ov-task" onclick="openEditTask('${t.id}')">
+        <div class="ov-t">${esc(t.title)}</div>
+        <div class="ov-row"><span class="ov-chip ${t.priority || 'medium'}">${priLabel[t.priority] || 'Media'}</span><span class="ov-meta">${t.due ? esc(t.due) : 'Sin fecha'}</span></div>
+      </div>`).join('') || '<div class="ov-meta ov-lane-empty">Vacío</div>'}
+      ${list.length > 4 ? `<div class="ov-meta">y ${list.length - 4} más</div>` : ''}
+    </div>`;
+  }).join('');
+
+  // Actividad de la semana
+  const days = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+  const maxW = Math.max(...weekDone, 1);
+  document.getElementById('ov-bars').innerHTML = weekDone.map((v, i) => `
+    <div class="${week[i] === td ? 'on' : ''}"><em>${v || ''}</em><i style="height:${Math.max(4, v / maxW * 100)}%"></i><small>${days[i]}</small></div>`).join('');
+
+  // Progreso del sprint
+  const total = tasks.length, done = by('done').length, pct = total ? Math.round(done / total * 100) : 0;
+  document.getElementById('ov-sprint-title').textContent = `Sprint ${state.currentSprintId || ''}`;
+  document.getElementById('ov-sprint-range').textContent = sp.range || '';
+  document.getElementById('ov-prog-bar').style.width = pct + '%';
+  document.getElementById('ov-prog-text').textContent = total ? `${done} de ${total} tareas terminadas · ${pct}%` : 'Sin tareas en este sprint todavía';
+
+  // Tareas por estado (anillo)
+  const st = [['Pendiente', by('todo').length, 'var(--blue)'], ['En progreso', by('doing').length, 'var(--amber)'], ['Completada', done, 'var(--accent)']];
+  let acc = 0;
+  const grad = total ? st.map(([, n, c]) => { const a = acc / total * 360; acc += n; return `${c} ${a}deg ${acc / total * 360}deg`; }).join(',') : 'var(--bg4) 0deg 360deg';
+  document.getElementById('ov-donut').innerHTML = `
+    <div class="ov-ring" style="background:conic-gradient(${grad})"><div><span>${total}</span><small>tareas</small></div></div>
+    <div class="ov-leg">${st.map(([l, n, c]) => `<p><span><i style="background:${c}"></i>${l}</span><b>${n}</b></p>`).join('')}</div>`;
+
+  // Hábitos de los últimos 7 días
+  const last7 = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - (6 - i)); return localDate(d); });
+  document.getElementById('ov-habits').innerHTML = active.length ? active.map(hb => {
+    const marks = last7.map(d => (hb.log || []).includes(d));
+    return `<div class="ov-hab">
+      <div><div class="ov-t">${esc(hb.name)}</div><div class="ov-meta">${marks.filter(Boolean).length} de 7 días</div></div>
+      <div class="ov-days">${marks.map((m, i) => `<i class="${m ? 'y' : ''} ${i === 6 ? 'td' : ''}"></i>`).join('')}</div>
+    </div>`;
+  }).join('') : '<div class="ov-meta">Sin hábitos activos. Agrégalos en Hábitos.</div>';
+
+  // Calendario del mes
+  const now = new Date(), y = now.getFullYear(), mo = now.getMonth();
+  const first = new Date(y, mo, 1), lastDay = new Date(y, mo + 1, 0).getDate();
+  const lead = (first.getDay() + 6) % 7;
+  const dueDays = new Set(state.tasks.filter(t => isBoardTask(t) && t.status !== 'done' && t.due).map(t => t.due));
+  const mName = now.toLocaleDateString('es', { month: 'long', year: 'numeric' });
+  document.getElementById('ov-cal-title').textContent = mName.charAt(0).toUpperCase() + mName.slice(1);
+  let cal = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(d => `<b>${d}</b>`).join('') + '<span></span>'.repeat(lead);
+  for (let d = 1; d <= lastDay; d++) {
+    const iso = localDate(new Date(y, mo, d));
+    cal += `<span class="${iso === td ? 'td' : ''} ${dueDays.has(iso) ? 'ev' : ''}">${d}</span>`;
+  }
+  document.getElementById('ov-cal').innerHTML = cal;
 }
 
 // ─── POMODORO ─────────────────────────────────────────────────────────────────

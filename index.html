@@ -42,19 +42,68 @@
   </div>
 </div>
 
-<nav class="nav">
-  <button class="nav-tab active" onclick="switchTab('kanban')">Kanban</button>
-  <button class="nav-tab" onclick="switchTab('history')">Historial</button>
-  <button class="nav-tab" onclick="switchTab('habits')">Hábitos</button>
-  <button class="nav-tab" onclick="switchTab('stats')">Stats</button>
-  <button class="nav-tab" onclick="switchTab('epics')">Épicas</button>
-  <button class="nav-tab" onclick="switchTab('backlog')">Backlog</button>
+<nav class="nav" aria-label="Secciones">
+  <div class="nav-logo"><span class="logo-dot"></span>Tracker</div>
+  <button class="nav-tab active" data-tab="overview" onclick="switchTab('overview')"><span class="nav-ico">◎</span><span>Resumen</span></button>
+  <button class="nav-tab" data-tab="kanban" onclick="switchTab('kanban')"><span class="nav-ico">▦</span><span>Tablero</span></button>
+  <button class="nav-tab" data-tab="habits" onclick="switchTab('habits')"><span class="nav-ico">✓</span><span>Hábitos</span></button>
+  <button class="nav-tab" data-tab="stats" onclick="switchTab('stats')"><span class="nav-ico">▮</span><span>Stats</span></button>
+  <button class="nav-tab" data-tab="backlog" onclick="switchTab('backlog')"><span class="nav-ico">☰</span><span>Backlog</span></button>
+  <button class="nav-tab" data-tab="epics" onclick="switchTab('epics')"><span class="nav-ico">◆</span><span>Épicas</span></button>
+  <button class="nav-tab" data-tab="history" onclick="switchTab('history')"><span class="nav-ico">↺</span><span>Historial</span></button>
 </nav>
 
 <main class="main">
 
+  <!-- RESUMEN (rediseño) -->
+  <div id="tab-overview" class="section active">
+    <div class="ov-top">
+      <div>
+        <h1 class="ov-hello" id="ov-hello">Hola</h1>
+        <div class="ov-sub" id="ov-sub"></div>
+      </div>
+      <button class="btn btn-accent ov-new" onclick="openAddTask('todo')">+ Nueva tarea</button>
+    </div>
+    <div class="ov-kpis" id="ov-kpis"></div>
+    <div class="ov-grid">
+      <div class="ov-col">
+        <section class="ov-card">
+          <div class="ov-head"><h2>Tus 3 de hoy</h2><span>Lo que está en curso o vence hoy</span></div>
+          <ul class="ov-today" id="ov-today"></ul>
+        </section>
+        <section class="ov-card">
+          <div class="ov-head"><h2>Tablero del sprint</h2><button class="ov-link" onclick="switchTab('kanban')">Abrir tablero →</button></div>
+          <div class="ov-board" id="ov-board"></div>
+        </section>
+        <section class="ov-card">
+          <div class="ov-head"><h2>Actividad de la semana</h2><span>Tareas terminadas por día</span></div>
+          <div class="ov-bars" id="ov-bars"></div>
+        </section>
+      </div>
+      <div class="ov-col">
+        <section class="ov-card">
+          <div class="ov-head"><h2 id="ov-sprint-title">Sprint</h2><span id="ov-sprint-range"></span></div>
+          <div class="ov-prog"><i id="ov-prog-bar"></i></div>
+          <div class="ov-meta" id="ov-prog-text"></div>
+        </section>
+        <section class="ov-card">
+          <div class="ov-head"><h2>Tareas por estado</h2></div>
+          <div class="ov-donut" id="ov-donut"></div>
+        </section>
+        <section class="ov-card">
+          <div class="ov-head"><h2>Hábitos</h2><span>Últimos 7 días</span></div>
+          <div id="ov-habits"></div>
+        </section>
+        <section class="ov-card">
+          <div class="ov-head"><h2 id="ov-cal-title">Mes</h2><span>● con fecha límite</span></div>
+          <div class="ov-cal" id="ov-cal"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
   <!-- KANBAN -->
-  <div id="tab-kanban" class="section active">
+  <div id="tab-kanban" class="section">
     <div class="sprint-header">
       <div>
         <div class="sprint-title" id="sprint-title">Sprint actual</div>
